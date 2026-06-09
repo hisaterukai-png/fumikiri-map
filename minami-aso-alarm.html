@@ -1,0 +1,505 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="南阿蘇鉄道">
+<title>南阿蘇鉄道 時刻表アラーム</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700&family=Bebas+Neue&display=swap" rel="stylesheet">
+<style>
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; background: #0a0e1a; color: #e8ead0; font-family: 'Noto Sans JP', sans-serif; -webkit-tap-highlight-color: transparent; }
+
+  ::-webkit-scrollbar { width: 4px; height: 4px; }
+  ::-webkit-scrollbar-track { background: #0a0e1a; }
+  ::-webkit-scrollbar-thumb { background: #3a5a3a; border-radius: 4px; }
+
+  /* アラーム通知 */
+  #ring-alert {
+    display: none;
+    position: fixed; top: 20px; left: 50%; transform: translateX(-50%);
+    background: linear-gradient(135deg, #1a3a2a, #0d2010);
+    border: 1px solid #4caf6a;
+    border-radius: 14px;
+    padding: 18px 28px;
+    z-index: 999;
+    box-shadow: 0 4px 30px rgba(76,175,106,0.5);
+    text-align: center;
+    min-width: 260px;
+    animation: slideDown 0.3s ease;
+  }
+  #ring-alert.show { display: block; }
+  @keyframes slideDown {
+    from { opacity: 0; transform: translateX(-50%) translateY(-20px); }
+    to   { opacity: 1; transform: translateX(-50%) translateY(0); }
+  }
+
+  /* ヘッダー */
+  #header {
+    padding: 28px 16px 14px;
+    background: linear-gradient(180deg, #0d1a10 0%, #0a0e1a 100%);
+  }
+  .header-title { display: flex; align-items: center; gap: 10px; margin-bottom: 2px; }
+  .title-bar { width: 4px; height: 28px; background: #4caf6a; border-radius: 2px; flex-shrink: 0; }
+  .title-text { font-family: 'Bebas Neue', sans-serif; font-size: 26px; letter-spacing: 0.12em; color: #a8d8a8; }
+  .title-sub { font-size: 11px; color: #4a6a4a; }
+  .clock { display: flex; align-items: baseline; gap: 8px; margin-left: 14px; margin-top: 4px; }
+  #clock-time { font-family: 'Bebas Neue', sans-serif; font-size: 42px; color: #e8ead0; letter-spacing: 0.05em; }
+  #clock-day { font-size: 12px; color: #4a6a4a; }
+  .dia-row { display: flex; align-items: center; gap: 10px; margin-left: 14px; margin-top: 10px; }
+  .dia-label { font-size: 12px; color: #6a8a6a; }
+  .dia-btn {
+    padding: 5px 16px; border-radius: 20px;
+    border: 1px solid #2a3a2a;
+    background: transparent; color: #4a6a4a;
+    cursor: pointer; font-size: 13px; font-family: 'Noto Sans JP', sans-serif;
+    transition: all 0.2s;
+  }
+  .dia-btn.active { border-color: #4caf6a; background: rgba(76,175,106,0.15); color: #a8d8a8; }
+
+  /* 前通知時間設定 */
+  .notify-row { display: flex; align-items: center; gap: 8px; margin-left: 14px; margin-top: 8px; flex-wrap: wrap; }
+  .notify-label { font-size: 12px; color: #6a8a6a; white-space: nowrap; }
+  .notify-btn {
+    padding: 4px 11px; border-radius: 16px;
+    border: 1px solid #2a3a2a;
+    background: transparent; color: #4a6a4a;
+    cursor: pointer; font-size: 12px; font-family: 'Noto Sans JP', sans-serif;
+    transition: all 0.2s;
+  }
+  .notify-btn.active { border-color: #ffd06a; background: rgba(255,208,106,0.12); color: #ffd06a; }
+
+  /* 次の電車 */
+  #next-panel {
+    margin: 0 14px 14px;
+    background: #0d1a14;
+    border-radius: 10px;
+    padding: 12px 14px;
+    border: 1px solid #1e3a2e;
+  }
+  .next-label { font-size: 11px; color: #4a7a5a; margin-bottom: 8px; letter-spacing: 0.08em; }
+  .next-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 6px; }
+  .next-st { font-size: 13px; color: #8aaa8a; }
+  .next-badge { font-size: 10px; background: #2a3a1a; color: #a8c86a; padding: 1px 6px; border-radius: 4px; margin-left: 6px; }
+  .next-time { font-family: 'Bebas Neue', sans-serif; font-size: 20px; letter-spacing: 0.05em; }
+  .next-diff { font-size: 11px; min-width: 44px; text-align: right; }
+
+  /* タブ */
+  #tabs {
+    display: flex;
+    border-bottom: 1px solid #1e3a2e;
+    background: #0a0e1a;
+    position: sticky; top: 0; z-index: 10;
+  }
+  .tab-btn {
+    flex: 1; padding: 13px 0;
+    background: transparent; border: none; border-bottom: 2px solid transparent;
+    color: #5a7a5a; cursor: pointer;
+    font-size: 13px; font-weight: 500; font-family: 'Noto Sans JP', sans-serif;
+    transition: all 0.2s; letter-spacing: 0.04em;
+  }
+  .tab-btn.active { color: #a8d8a8; border-bottom-color: #4caf6a; }
+
+  /* テーブル */
+  #tbl-wrap { padding: 10px 6px 50px; overflow-x: auto; }
+  .hint { font-size: 11px; color: #3a5a3a; margin-bottom: 8px; padding-left: 6px; }
+  table { border-collapse: collapse; min-width: 100%; }
+  thead th {
+    background: #0d1a14; color: #6a9a6a;
+    font-size: 10px; font-weight: 500; padding: 7px 4px;
+    text-align: center; white-space: nowrap;
+    position: sticky; top: 0; z-index: 2;
+    border-bottom: 1px solid #1e3a2e;
+  }
+  th.st-col { position: sticky; left: 0; z-index: 3; background: #0d1a14; text-align: left; padding-left: 8px; }
+  td { padding: 6px 4px; border-bottom: 1px solid #111e16; text-align: center; vertical-align: middle; }
+  td.st-col {
+    font-size: 12px; color: #8aaa8a; white-space: nowrap;
+    text-align: left; padding-left: 8px;
+    position: sticky; left: 0; background: #0a0e1a; z-index: 1;
+  }
+  tr:nth-child(even) td.st-col { background: #0b1114; }
+  tr:nth-child(even) td { background: #0b1114; }
+
+  .time-txt { font-size: 12px; color: #c8d8c0; font-variant-numeric: tabular-nums; display: block; margin-bottom: 2px; }
+  .time-txt.soon { color: #ffd06a; font-weight: 700; }
+  .time-txt.pass { color: #2a3a2a; font-size: 10px; }
+
+  .alarm-btn {
+    width: 26px; height: 26px; border-radius: 50%;
+    border: 1.5px solid #3a5a3a;
+    background: transparent; cursor: pointer;
+    font-size: 12px; display: inline-flex; align-items: center; justify-content: center;
+    transition: all 0.18s;
+  }
+  .alarm-btn.on { background: #4caf6a; border-color: #4caf6a; box-shadow: 0 0 8px rgba(76,175,106,0.55); }
+  .alarm-btn:active { transform: scale(0.9); }
+
+  .inactive { opacity: 0.28; pointer-events: none; }
+
+  footer { text-align: center; padding: 8px 0 16px; font-size: 10px; color: #2a3a2a; }
+</style>
+</head>
+<body>
+
+<!-- アラーム通知 -->
+<div id="ring-alert">
+  <div style="font-size:24px;margin-bottom:4px">🔔</div>
+  <div style="font-size:17px;font-weight:700;color:#a8d8a8">まもなく発車！</div>
+  <div id="ring-station" style="margin-top:6px;font-size:14px;color:#e8ead0"></div>
+  <div id="ring-time" style="margin-top:2px;font-family:'Bebas Neue',sans-serif;font-size:24px;color:#ffd06a;letter-spacing:0.1em"></div>
+  <div id="ring-train" style="margin-top:2px;font-size:12px;color:#6a8a6a"></div>
+</div>
+
+<!-- ヘッダー -->
+<div id="header">
+  <div class="header-title">
+    <div class="title-bar"></div>
+    <span class="title-text">南阿蘇鉄道</span>
+    <span class="title-sub">時刻表アラーム</span>
+  </div>
+  <div class="clock">
+    <span id="clock-time">00:00</span>
+    <span id="clock-day">月曜日</span>
+  </div>
+  <div class="dia-row">
+    <span class="dia-label">ダイヤ:</span>
+    <button class="dia-btn active" id="btn-weekday" onclick="setHoliday(false)">平日</button>
+    <button class="dia-btn" id="btn-holiday" onclick="setHoliday(true)">休日</button>
+  </div>
+  <div class="notify-row">
+    <span class="notify-label">🔔 発車の何分前:</span>
+    <button class="notify-btn" id="nb-1"  onclick="setNotifyMin(1)">1分</button>
+    <button class="notify-btn" id="nb-3"  onclick="setNotifyMin(3)">3分</button>
+    <button class="notify-btn active" id="nb-5"  onclick="setNotifyMin(5)">5分</button>
+    <button class="notify-btn" id="nb-10" onclick="setNotifyMin(10)">10分</button>
+    <button class="notify-btn" id="nb-15" onclick="setNotifyMin(15)">15分</button>
+    <button class="notify-btn" id="nb-20" onclick="setNotifyMin(20)">20分</button>
+  </div>
+</div>
+
+<!-- 次の電車 -->
+<div id="next-panel"></div>
+
+<!-- タブ -->
+<div id="tabs">
+  <button class="tab-btn active" id="tab-down" onclick="setTab('down')">⬇ 立野 → 高森</button>
+  <button class="tab-btn" id="tab-up"   onclick="setTab('up')">⬆ 高森 → 立野</button>
+</div>
+
+<!-- 時刻表 -->
+<div id="tbl-wrap">
+  <div class="hint" id="alarm-hint">🔔 ベルをタップ → 5分前にアラーム</div>
+  <div id="tbl-container"></div>
+</div>
+
+<footer>2025年3月15日改正ダイヤ</footer>
+
+<script>
+// ============================================================
+// データ
+// ============================================================
+const STATIONS_DOWN = ["立野","長陽","加勢","阿蘇下田城","白水高原","中松","阿蘇白川","白川水源","見晴台","高森"];
+const STATIONS_UP   = ["高森","見晴台","白川水源","阿蘇白川","中松","白水高原","阿蘇下田城","加勢","長陽","立野"];
+
+const TIMETABLE_DOWN = [
+  { no:"3",         times:["7:19","7:26","7:28","7:31","7:34","7:38","7:43","7:45","7:48","7:51"], holiday:false, torokko:false },
+  { no:"5",         times:["7:44","7:51","7:53","7:56","7:59","8:02","8:07","8:09","8:12","8:15"], holiday:false, torokko:false },
+  { no:"7",         times:["9:42","9:50","9:52","9:55","9:58","10:02","10:07","10:09","10:12","10:15"], holiday:false, torokko:false },
+  { no:"8003",      times:["11:10","11:18","11:20","11:22","11:26","11:29","11:34","11:36","11:40","11:43"], holiday:true, torokko:false },
+  { no:"ゆうすげ3号", times:["11:32","11:45","11:48","11:52","11:57","12:03","12:12","12:15","12:20","12:25"], holiday:true, torokko:true },
+  { no:"9(平日)",   times:["12:09","12:17","12:19","12:22","12:25","12:29","12:34","12:36","12:39","12:42"], holiday:false, torokko:false },
+  { no:"9(休日)",   times:["12:45","12:53","12:55","12:58","13:01","13:05","13:10","13:12","13:16","13:19"], holiday:true, torokko:false },
+  { no:"11",        times:["13:41","13:49","13:51","13:54","13:57","14:01","14:06","14:08","14:12","14:15"], holiday:false, torokko:false },
+  { no:"ゆうすげ5号", times:["15:10","15:18","15:20","15:23","15:26","15:30","15:35","15:37","15:41","15:44"], holiday:true, torokko:true },
+  { no:"15",        times:["15:30","15:43",null,"15:49",null,"15:59","16:09","16:11",null,"16:21"], holiday:true, torokko:false },
+  { no:"17",        times:["17:38","17:45","17:47","17:50","17:53","17:57","18:02","18:04","18:07","18:10"], holiday:false, torokko:false },
+  { no:"19",        times:["18:41","18:48","18:50","18:53","18:56","18:59","19:04","19:06","19:10","19:13"], holiday:false, torokko:false },
+  { no:"21",        times:["19:25","19:32","19:34","19:37","19:40","19:44","19:49","19:51","19:54","19:57"], holiday:false, torokko:false },
+  { no:"23",        times:["20:40","20:47","20:49","20:52","20:55","20:59","21:04","21:06","21:09","21:12"], holiday:false, torokko:false },
+  { no:"終",        times:["21:49","21:56","21:58","22:01","22:04","22:08","22:13","22:15","22:18","22:21"], holiday:false, torokko:false },
+];
+
+const TIMETABLE_UP = [
+  { no:"2",         times:["6:00","6:03","6:06","6:08","6:12","6:16","6:19","6:22","6:24","6:31"], holiday:false, torokko:false },
+  { no:"4",         times:["6:26","6:29","6:32","6:34","6:38","6:42","6:45","6:48","6:50","6:57"], holiday:false, torokko:false },
+  { no:"6",         times:["8:25","8:28","8:30","8:32","8:37","8:39","8:42","8:45","8:48","8:54"], holiday:false, torokko:false },
+  { no:"8002",      times:["8:55","8:58","9:01","9:03","9:07","9:11","9:14","9:17","9:19","9:26"], holiday:true, torokko:false },
+  { no:"ゆうすげ2号", times:["9:40","9:45","9:50","9:52","10:02","10:07","10:12","10:16","10:19","10:31"], holiday:true, torokko:true },
+  { no:"8",         times:["10:30","10:33","10:36","10:38","10:42","10:46","10:49","10:52","10:54","11:01"], holiday:false, torokko:false },
+  { no:"10",        times:["12:52","12:55","12:58","13:00","13:05","13:08","13:11","13:14","13:16","13:23"], holiday:false, torokko:false },
+  { no:"ゆうすげ4号", times:["13:40",null,"13:49","13:51","14:01",null,"14:10",null,"14:16","14:29"], holiday:true, torokko:true },
+  { no:"12",        times:["14:30","14:33","14:36","14:38","14:42","14:46","14:49","14:52","14:54","15:01"], holiday:false, torokko:false },
+  { no:"14",        times:["16:40","16:43","16:46","16:48","16:52","16:56","16:59","17:02","17:04","17:11"], holiday:false, torokko:false },
+  { no:"16",        times:["17:44","17:47","17:50","17:52","17:57","18:00","18:03","18:06","18:09","18:15"], holiday:false, torokko:false },
+  { no:"18",        times:["18:46","18:49","18:52","18:54","18:59","19:02","19:05","19:08","19:11","19:17"], holiday:false, torokko:false },
+  { no:"20",        times:["19:31","19:34","19:37","19:39","19:44","19:47","19:50","19:53","19:56","20:02"], holiday:false, torokko:false },
+  { no:"22",        times:["20:46","20:49","20:52","20:54","20:59","21:02","21:05","21:08","21:11","21:17"], holiday:false, torokko:false },
+];
+
+// ============================================================
+// 状態
+// ============================================================
+let currentTab = 'down';
+let isHoliday = false;
+let notifyMin = 5;        // 何分前に鳴らすか
+let alarms = {};
+let firedAlarms = {};
+let audioCtx = null;
+const DAYS = ["日","月","火","水","木","金","土"];
+
+function parseTime(str) {
+  if (!str) return null;
+  const [h, m] = str.split(':').map(Number);
+  return h * 60 + m;
+}
+
+function minutesUntil(str, now) {
+  const t = parseTime(str);
+  if (t === null) return null;
+  const nowMin = now.getHours() * 60 + now.getMinutes();
+  let diff = t - nowMin;
+  if (diff < -120) diff += 1440;
+  return diff;
+}
+
+function alarmKey(dir, trainNo, si) {
+  return `${dir}_${trainNo}_${si}`;
+}
+
+// ============================================================
+// アラーム音（長くて気づきやすいバージョン）
+// ============================================================
+function playAlarmSound() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  const ctx = audioCtx;
+
+  // 電車の発車ベル風：ピンポンパンポーン × 2セット
+  function tone(freq, start, dur, vol) {
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain); gain.connect(ctx.destination);
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    gain.gain.setValueAtTime(0, ctx.currentTime + start);
+    gain.gain.linearRampToValueAtTime(vol, ctx.currentTime + start + 0.03);
+    gain.gain.setValueAtTime(vol, ctx.currentTime + start + dur - 0.08);
+    gain.gain.linearRampToValueAtTime(0, ctx.currentTime + start + dur);
+    osc.start(ctx.currentTime + start);
+    osc.stop(ctx.currentTime + start + dur + 0.05);
+  }
+
+  // 1セット目：ピン♪ポン♪パン♪ポーン♪
+  tone(1047, 0.00, 0.30, 0.55); // ド
+  tone(1319, 0.35, 0.30, 0.55); // ミ
+  tone(1175, 0.70, 0.30, 0.55); // レ
+  tone(784,  1.05, 0.55, 0.60); // ソ（長め）
+
+  // 少し間
+  // 2セット目
+  tone(1047, 1.80, 0.30, 0.55);
+  tone(1319, 2.15, 0.30, 0.55);
+  tone(1175, 2.50, 0.30, 0.55);
+  tone(784,  2.85, 0.65, 0.60);
+
+  // 締め：高い音でもう一度
+  tone(1568, 3.70, 0.20, 0.45);
+  tone(1568, 3.95, 0.20, 0.45);
+  tone(1568, 4.20, 0.40, 0.50);
+}
+
+// ============================================================
+// 表示更新
+// ============================================================
+function updateClock() {
+  const now = new Date();
+  const h = String(now.getHours()).padStart(2,'0');
+  const m = String(now.getMinutes()).padStart(2,'0');
+  document.getElementById('clock-time').textContent = h + ':' + m;
+  document.getElementById('clock-day').textContent = DAYS[now.getDay()] + '曜日';
+}
+
+function updateNextPanel() {
+  const now = new Date();
+  const timetable = currentTab === 'down' ? TIMETABLE_DOWN : TIMETABLE_UP;
+  const stations  = currentTab === 'down' ? STATIONS_DOWN  : STATIONS_UP;
+  const items = [];
+
+  timetable.forEach(train => {
+    if (train.holiday && !isHoliday) return;
+    stations.forEach((st, si) => {
+      const t = train.times[si];
+      if (!t) return;
+      const diff = minutesUntil(t, now);
+      if (diff !== null && diff >= 0 && diff <= 120) {
+        items.push({ st, time: t, diff, torokko: train.torokko });
+      }
+    });
+  });
+  items.sort((a,b) => a.diff - b.diff);
+  const top3 = items.slice(0, 3);
+
+  const panel = document.getElementById('next-panel');
+  if (top3.length === 0) { panel.innerHTML = ''; return; }
+
+  let html = '<div class="next-label">▶ 今後2時間の発車</div>';
+  top3.forEach((item, i) => {
+    const timeColor = i === 0 ? '#ffd06a' : '#c8d8c0';
+    const diffColor = i === 0 ? '#ffd06a' : '#4a6a4a';
+    const diffText  = item.diff === 0 ? 'まもなく' : `あと${item.diff}分`;
+    html += `<div class="next-row">
+      <span>
+        <span class="next-st">${item.st}</span>
+        ${item.torokko ? '<span class="next-badge">🚂 トロッコ</span>' : ''}
+      </span>
+      <span>
+        <span class="next-time" style="color:${timeColor}">${item.time}</span>
+        <span class="next-diff" style="color:${diffColor}">${diffText}</span>
+      </span>
+    </div>`;
+  });
+  panel.innerHTML = html;
+}
+
+function renderTable() {
+  const now = new Date();
+  const timetable = currentTab === 'down' ? TIMETABLE_DOWN : TIMETABLE_UP;
+  const stations  = currentTab === 'down' ? STATIONS_DOWN  : STATIONS_UP;
+
+  let html = '<table><thead><tr>';
+  html += '<th class="st-col">駅名</th>';
+  timetable.forEach(train => {
+    const sub1 = train.holiday ? '<div style="color:#c86a6a;font-size:9px">休日</div>' : '';
+    const sub2 = train.torokko ? '<div style="color:#a8c86a;font-size:9px">🚂</div>' : '';
+    html += `<th style="min-width:50px">${train.no}${sub1}${sub2}</th>`;
+  });
+  html += '</tr></thead><tbody>';
+
+  stations.forEach((st, si) => {
+    html += '<tr>';
+    html += `<td class="st-col">${st}</td>`;
+    timetable.forEach(train => {
+      const t = train.times[si];
+      const inactive = train.holiday && !isHoliday;
+      const key = alarmKey(currentTab, train.no, si);
+      const on = !!alarms[key];
+      const diff = t ? minutesUntil(t, now) : null;
+      const soon = diff !== null && diff >= 0 && diff <= 10;
+
+      if (!t) {
+        html += `<td class="${inactive ? 'inactive' : ''}"><span class="time-txt pass">通過</span></td>`;
+      } else {
+        const timeClass = soon ? 'soon' : '';
+        const btnClass  = on ? 'on' : '';
+        const btnEmoji  = on ? '🔔' : '🔕';
+        html += `<td class="${inactive ? 'inactive' : ''}">
+          <span class="time-txt ${timeClass}">${t}</span>
+          <button class="alarm-btn ${btnClass}"
+            onclick="toggleAlarm('${train.no}',${si})"
+            title="${on ? 'アラームOFF' : 'アラームON'}"
+          >${btnEmoji}</button>
+        </td>`;
+      }
+    });
+    html += '</tr>';
+  });
+
+  html += '</tbody></table>';
+  document.getElementById('tbl-container').innerHTML = html;
+}
+
+// ============================================================
+// アラームチェック
+// ============================================================
+function checkAlarms() {
+  const now = new Date();
+  const timetable = currentTab === 'down' ? TIMETABLE_DOWN : TIMETABLE_UP;
+  const stations  = currentTab === 'down' ? STATIONS_DOWN  : STATIONS_UP;
+
+  timetable.forEach(train => {
+    if (train.holiday && !isHoliday) return;
+    stations.forEach((st, si) => {
+      const t = train.times[si];
+      if (!t) return;
+      const key = alarmKey(currentTab, train.no, si);
+      if (!alarms[key]) return;
+      const diff = minutesUntil(t, now);
+      if (diff !== null && diff >= (notifyMin - 1) && diff <= notifyMin && !firedAlarms[key]) {
+        firedAlarms[key] = true;
+        playAlarmSound();
+        showRingAlert(st, t, train.no);
+      }
+      // 日付変わりリセット
+      if (diff !== null && diff < -90) delete firedAlarms[key];
+    });
+  });
+}
+
+function showRingAlert(station, time, trainNo) {
+  const dir = currentTab === 'down' ? '→高森' : '→立野';
+  document.getElementById('ring-station').textContent = station + '駅 ' + dir;
+  document.getElementById('ring-time').textContent = time + ' 発';
+  document.getElementById('ring-train').textContent = '列車 ' + trainNo + '　発車 ' + notifyMin + '分前';
+  const el = document.getElementById('ring-alert');
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 12000);
+}
+
+// ============================================================
+// イベント
+// ============================================================
+function setNotifyMin(min) {
+  notifyMin = min;
+  [1,3,5,10,15,20].forEach(n => {
+    const btn = document.getElementById('nb-' + n);
+    if (btn) btn.classList.toggle('active', n === min);
+  });
+  const hint = document.getElementById('alarm-hint');
+  if (hint) hint.textContent = '🔔 ベルをタップ → ' + min + '分前にアラーム';
+  // 既にfiredなアラームをリセット（設定変更したら再度鳴らせるように）
+  firedAlarms = {};
+}
+
+function setTab(dir) {
+  currentTab = dir;
+  document.getElementById('tab-down').classList.toggle('active', dir === 'down');
+  document.getElementById('tab-up').classList.toggle('active',   dir === 'up');
+  renderTable();
+  updateNextPanel();
+}
+
+function setHoliday(val) {
+  isHoliday = val;
+  document.getElementById('btn-weekday').classList.toggle('active', !val);
+  document.getElementById('btn-holiday').classList.toggle('active',  val);
+  renderTable();
+  updateNextPanel();
+}
+
+function toggleAlarm(trainNo, si) {
+  const key = alarmKey(currentTab, trainNo, si);
+  alarms[key] = !alarms[key];
+  // AudioContext を最初のタップで起動
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  renderTable();
+}
+
+// ============================================================
+// 初期化 & タイマー
+// ============================================================
+updateClock();
+renderTable();
+updateNextPanel();
+
+setInterval(() => {
+  updateClock();
+  checkAlarms();
+  updateNextPanel();
+  renderTable();
+}, 20000); // 20秒ごとに更新
+</script>
+</body>
+</html>
